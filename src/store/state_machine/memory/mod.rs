@@ -1,0 +1,22 @@
+use crate::Node;
+use crate::store::state_machine::memory::state_machine::{CacheRequest, CacheResponse};
+
+pub mod kv_handler;
+pub mod state_machine;
+
+#[cfg(feature = "dlock")]
+pub mod dlock_handler;
+
+#[cfg(feature = "listen_notify")]
+pub mod notify_handler;
+
+// By default Cache Snapshots are streamed directly from file, which is zero-copy and
+// efficient even for large caches. With the opt-in `in-memory-snapshots` feature the
+// snapshot is held in memory instead, so a pure cache-only node needs no `data_dir`.
+// The state machine declares the matching `SnapshotData` type for both cases.
+openraft::declare_raft_types!(
+    pub TypeConfigCache:
+        D = CacheRequest,
+        R = CacheResponse,
+        Node = Node,
+);

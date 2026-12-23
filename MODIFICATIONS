@@ -1,0 +1,82 @@
+This directory is hiqlite 0.17.0 (https://github.com/sebadob/hiqlite, Apache-2.0), taken from
+crates.io, with these changes, made for rradius:
+
+1. src/client/stream.rs: the stream task of a local client looks for the leader once before its
+   first connection (needed by change 5), and both `find_set_active_leader` calls race against
+   `shutdown_signal` (active for local clients with `tx_shutdown`) so shutdown never stalls or
+   leaks the task when there is no leader. The reconnect interval stays at the published 5 seconds:
+   measured on 0.17.0, a 1 second interval gave the same first write after a leader change
+   (2.1 s both, median of 3), so the 0.16 change is not made again.
+2. tests/ and benches/ are removed, and Cargo.toml has no [[test]], [[bench]] or
+   [dev-dependencies] entries: they are not built or run here.
+3. Cargo.toml.orig, Cargo.lock, .cargo-ok and .cargo_vcs_info.json are not copied.
+4. src/network/tcp_socket.rs: on Linux every connection (the listening socket, accepted and
+   outgoing streams) gets TCP_USER_TIMEOUT of 10 seconds, so a connection whose peer was
+   partitioned is closed after 10 seconds without an acknowledgement instead of retransmitting
+   for minutes; a healed follower then reconnects in seconds, not tens of seconds. The two tests
+   at the end of that file are not built here (see change 2).
+5. src/client/create.rs: a local client looks for the leader in its stream task (change 1), not
+   before `new_local` returns. `start_node` of a node that has joined its cluster returns while
+   there is no leader; before, a former follower restarted without a majority never got a
+   client. Reads through the leader wait meanwhile. Until the leader is found the client takes
+   this node for it, so a write goes to the local Raft, which names the leader it knows of for
+   the client to send it to, and fails at once when it knows none. A remote client is unchanged.
+6. src/init.rs, src/store/mod.rs and src/start.rs: a node 1 without data, with other nodes in
+   its list, creates a new cluster only once every one of them answers, in the same round, that
+   it has none (`GET /cluster/membership/{raft_type}` answering `RaftNotInitialized`, which the
+   published code gives only to a node whose Raft holds no state). A node that answers with a
+   cluster makes node 1 join it; while a node gives neither answer (unreachable, wrong secret,
+   not running, any error), node 1 waits and names it in a warning every few seconds. The
+   published wait asks for a quorum of the other nodes, and forms a cluster alone after ten
+   rounds in which none answered unless `init_require_peers` is set. Unchanged: a node 1 that
+   restored a backup (`backup_applied`), one whose list holds only itself, and the cache Raft.
+7. src/init.rs: a node without data whose cluster still lists it as one of two voters runs its
+   Raft before it asks to be removed, and stays out afterwards, whichever node answered it (a
+   learner included); a start with empty data again
+   joins it as a new node. With any other voters the order is unchanged: the node asks to
+   leave with its Raft not running, then joins.
+8. src/store/state_machine/sqlite/state_machine.rs: `Display` of `QueryWrite` gives the kind of
+   the write and how many statements it has; the published one is its `Debug`, with every
+   statement and parameter, and openraft formats log entries for its error messages.
+   src/network/raft_client.rs: the warning of the heartbeat socket about another request leaves
+   the request out. src/lib.rs: `writes_in_messages`, hidden, for rradius to test this.
+9. src/http_client.rs: the client for requests between nodes uses no proxy of the environment,
+   which would get `secret_api`.
+10. src/query/mod.rs: a process-wide limit on what one read collects (`set_read_result_limit`, 0 =
+   none, the default). The three loops that push rows into a `Vec` (`query_map_on_conn`,
+   `query_try_map_on_conn`, `query_owned_local_on_conn`) add up the bytes of the text and blob
+   values (8 for a number or a null) and stop with `Error::Sqlite(READ_RESULT_TOO_LARGE)` once
+   the limit is passed, so a result is not collected whole first. src/store/state_machine/sqlite/
+   state_machine.rs: `connect_read_conn` sets SQLITE_LIMIT_LENGTH to the same number on every
+   read connection it opens, so one huge value is refused by SQLite before it is built. src/lib.rs
+   exports both names. Cargo.toml: the `rusqlite/limits` feature, which `set_limit` needs. rradius
+   sets it before starting the node when `[redis]` is configured (`max_reply_bytes`).
+11. src/error.rs, src/client/helpers.rs and src/client/stream.rs: a write or linearizable read
+    answered with `RaftError::Fatal` (the node asked has stopped its Raft core) makes the client
+    look the leader up and, when that is another node than the connected one, reconnect
+    (`ClientStreamReq::CheckLeader`). The request itself fails as before and is not sent again.
+    Published, the client keeps sending to the stopped node for as long as its process lives.
+    Both lookups of `was_leader_update_error` also give their claim back when the caller stops
+    waiting.
+
+Not applied any more, all in the 0.16 release of this directory:
+- The wait of one second for the SQL client's stream task at the end of the shutdown: the
+  shutdown was rewritten and no longer sends that message.
+- openraft's `loosen-follower-log-revert` feature: openraft 0.10 replaced it with
+  `Config::allow_log_reversion`, which `default_raft_config` already sets.
+- The answer of `GET /cluster/membership/{raft_type}` for a node without state, and `cryptr` 0.13
+  with `ring`: published as they are.
+
+Everything else is as published. To move to a newer hiqlite, take its source the same way and
+make changes 1, 4, 5, 6, 7, 8, 9, 10 and 11 again (change 4 gave a follower cut off for 60 seconds back
+in 2.7 s instead of 3.6 s on 0.17.0), unless they are no longer needed. The tests that tell
+whether they are: crates/rradius/tests/cluster_test.rs (restart without a majority, a new cluster
+waits for every node, an emptied node of two voters, a proxy in the environment),
+shutdown_test.rs, the test of `writes_in_messages` in crates/rradius/src/logging.rs and the two
+max_reply_bytes tests of crates/rradius/tests/redis_table_test.rs (change 10) and
+`stopped_core_tests` in crates/rradius/src/cluster_db.rs (change 11); start by
+running them on the unchanged source.
+
+0.17 starts every node of a cluster after a check of the other nodes (`v0_17_cold_restart_guard`),
+which fails when one of them still runs an older release and costs 5 seconds. It stays on in
+release builds. Set HQL_DISABLE_COLD_RESTART_GUARD=true to skip it; the cluster tests do.

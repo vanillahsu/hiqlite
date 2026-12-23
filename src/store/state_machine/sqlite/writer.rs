@@ -329,8 +329,11 @@ CREATE TABLE IF NOT EXISTS _metadata
                             let mut stmt = match txn.prepare_cached(sql.as_ref()) {
                                 Ok(stmt) => stmt,
                                 Err(err) => {
-                                    let err = format!("Preparing cached query {sql}: {err:?}");
-                                    query_err = Some(Error::PrepareStatement(err.clone().into()));
+                                    let msg = match err {
+                                        rusqlite::Error::SqlInputError { msg, .. } => msg,
+                                        other => other.to_string(),
+                                    };
+                                    query_err = Some(Error::PrepareStatement(msg.into()));
                                     break;
                                 }
                             };

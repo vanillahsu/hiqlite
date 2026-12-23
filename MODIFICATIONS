@@ -58,6 +58,10 @@ crates.io, with these changes, made for rradius:
     Published, the client keeps sending to the stopped node for as long as its process lives.
     Both lookups of `was_leader_update_error` also give their claim back when the caller stops
     waiting.
+12. src/store/state_machine/sqlite/writer.rs: when `txn.prepare_cached` fails in
+    `Query::Transaction`, return `SqlInputError.msg` (or `err.to_string()` for other errors)
+    instead of `format!("Preparing cached query {sql}: {err:?}")`, so the returned
+    `Error::PrepareStatement` does not echo the full SQL text.
 
 Not applied any more, all in the 0.16 release of this directory:
 - The wait of one second for the SQL client's stream task at the end of the shutdown: the

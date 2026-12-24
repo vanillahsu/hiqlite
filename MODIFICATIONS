@@ -72,14 +72,15 @@ Not applied any more, all in the 0.16 release of this directory:
   with `ring`: published as they are.
 
 Everything else is as published. To move to a newer hiqlite, take its source the same way and
-make changes 1, 4, 5, 6, 7, 8, 9, 10 and 11 again (change 4 gave a follower cut off for 60 seconds back
+make changes 1, 4, 5, 6, 7, 8, 9, 10, 11 and 12 again (change 4 gave a follower cut off for 60 seconds back
 in 2.7 s instead of 3.6 s on 0.17.0), unless they are no longer needed. The tests that tell
 whether they are: crates/rradius/tests/cluster_test.rs (restart without a majority, a new cluster
 waits for every node, an emptied node of two voters, a proxy in the environment),
 shutdown_test.rs, the test of `writes_in_messages` in crates/rradius/src/logging.rs and the two
 max_reply_bytes tests of crates/rradius/tests/redis_table_test.rs (change 10) and
 `stopped_core_tests` in crates/rradius/src/cluster_db.rs (change 11); start by
-running them on the unchanged source.
+running them on the unchanged source. (Change 12 is covered by rradius's migration SQL error
+message tests.)
 
 0.17 starts every node of a cluster after a check of the other nodes (`v0_17_cold_restart_guard`),
 which fails when one of them still runs an older release and costs 5 seconds. It stays on in
